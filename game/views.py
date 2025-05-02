@@ -5,6 +5,7 @@ from django.http import JsonResponse
 from django.shortcuts import render
 from django.views.decorators.csrf import csrf_exempt
 
+from .ai import MinimaxAI
 from .game_engine import GameEngine
 
 # ── Difficulty mapping ────────────────────────────────────────
@@ -186,7 +187,7 @@ def ai_move(request):
         white_before = engine.white_out
 
         difficulty       = request.session.get("difficulty", "hard")
-        move             = engine.get_ai_move(difficulty)
+        move             = MinimaxAI(engine).get_ai_move(difficulty)
         captured         = False
         ai_move_frontend = None
 

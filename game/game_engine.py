@@ -210,7 +210,9 @@ class GameEngine:
         if self._belongs_to(next_piece, player):
             return False
         opponents = self.get_line_from(head, direction)
-        if len(opponents) > 3 or len(opponents) >= len(group):
+        if len(opponents) >= len(group):
+            return False
+        if any(self._belongs_to(self.get_piece(coord), player) for coord in opponents):
             return False
         after_line = self.add(opponents[-1], direction)
         return not self.in_bounds(after_line) or self.get_piece(after_line) == EMPTY

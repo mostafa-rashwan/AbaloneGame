@@ -1,5 +1,6 @@
 from django.test import SimpleTestCase
 
+from .ai import MinimaxAI
 from .game_engine import BLACK, BLACK_KING, EMPTY, WHITE, WHITE_KING, GameEngine
 
 EAST = (1, 0)
@@ -131,3 +132,29 @@ class WinTests(SimpleTestCase):
                 engine.apply_group_move(((2, 0), (3, 0)), EAST)
                 self.assertTrue(engine.is_game_over())
                 self.assertEqual(engine.get_winner(), WHITE)
+
+
+class EvaluationTests(SimpleTestCase):
+    def score_for_black(self, engine):
+        return MinimaxAI(engine).evaluate_board(BLACK)
+
+    def test_capturing_raises_the_score_and_losing_a_marble_lowers_it(self):
+        engine = position({(0, 0): BLACK, (1, 0): WHITE}, player=BLACK)
+        even = self.score_for_black(engine)
+        engine.white_out = 1
+        self.assertGreater(self.score_for_black(engine), even)
+        engine.white_out, engine.black_out = 0, 1
+        self.assertLess(self.score_for_black(engine), even)
+
+    def test_losing_the_king_is_worse_than_losing_five_marbles(self):
+        engine = position({(0, 0): BLACK_KING, (1, 0): WHITE_KING}, "hard", BLACK)
+        engine.black_out = 5
+        five_marbles_down = self.score_for_black(engine)
+        engine.black_out, engine.black_king_out = 1, True
+        self.assertLess(self.score_for_black(engine), five_marbles_down)
+
+    def test_a_king_is_scored_like_any_other_marble_of_its_colour(self):
+        def score(own, theirs):
+            return self.score_for_black(position({(0, 0): own, (3, 0): theirs}, "hard", BLACK))
+
+        self.assertEqual(score(BLACK_KING, WHITE_KING), score(BLACK, WHITE))

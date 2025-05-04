@@ -9,6 +9,7 @@ from .game_engine import BLACK, BLACK_KING, EMPTY, WHITE, WHITE_KING
 class MinimaxAI:
     def __init__(self, engine):
         self.engine = engine
+        self.player = engine.current_player
 
     _CAPTURE_W   = 10_000
     _CENTER_MULT =    300
@@ -97,6 +98,9 @@ class MinimaxAI:
     def evaluate_board(self, player=None):
         player   = player or self.engine.current_player
         opponent = BLACK if player == WHITE else WHITE
+        winner   = self.engine.get_winner()
+        if winner:
+            return 1_000_000 if winner == player else -1_000_000
         phase    = self._game_phase()
 
         if phase == "early":
@@ -108,9 +112,9 @@ class MinimaxAI:
 
         score = 0
 
-        my_caps  = self.engine.black_out if player == BLACK else self.engine.white_out
-        opp_caps = self.engine.white_out if player == BLACK else self.engine.black_out
-        score += (my_caps - opp_caps) * self._CAPTURE_W
+        my_lost  = self.engine.black_out if player == BLACK else self.engine.white_out
+        opp_lost = self.engine.white_out if player == BLACK else self.engine.black_out
+        score += (opp_lost - my_lost) * self._CAPTURE_W
 
         board    = self.engine.board
         dist_c   = self._DIST_CACHE
@@ -121,7 +125,7 @@ class MinimaxAI:
             if piece == EMPTY:
                 continue
             w = cw.get(dist_c.get(coord, 4), -2) * cm
-            if piece == player:
+            if self.engine._belongs_to(piece, player):
                 center_score += w
             else:
                 center_score -= w
@@ -137,9 +141,9 @@ class MinimaxAI:
 
     def evaluate_board_easy(self, player=None):
         player   = player or self.engine.current_player
-        my_caps  = self.engine.black_out if player == BLACK else self.engine.white_out
-        opp_caps = self.engine.white_out if player == BLACK else self.engine.black_out
-        score = (my_caps - opp_caps) * self._CAPTURE_W
+        my_lost  = self.engine.black_out if player == BLACK else self.engine.white_out
+        opp_lost = self.engine.white_out if player == BLACK else self.engine.black_out
+        score = (opp_lost - my_lost) * self._CAPTURE_W
         score += random.randint(-800, 800)
         return score
 
@@ -397,12 +401,12 @@ class MinimaxAI:
             eval_fn = self.evaluate_board
 
         if self.engine.is_game_over():
-            return eval_fn(player)
+            return eval_fn(self.player)
         if depth == 0:
-            return eval_fn(player)
+            return eval_fn(self.player)
 
         if time.time() >= deadline:
-            return eval_fn(player)
+            return eval_fn(self.player)
 
         key = self._board_hash()
         if key in tt:
@@ -412,7 +416,7 @@ class MinimaxAI:
 
         valid_moves = self.engine.get_valid_moves(player)
         if not valid_moves:
-            return eval_fn(player)
+            return eval_fn(self.player)
 
         if depth >= 2:
             ordered = sorted(valid_moves, key=self._move_priority, reverse=True)

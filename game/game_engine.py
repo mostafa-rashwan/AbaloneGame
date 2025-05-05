@@ -1,13 +1,14 @@
-from copy import deepcopy
-
 EMPTY = "."
 WHITE = "W"
 BLACK = "B"
-WHITE_KING = "WK"   
-BLACK_KING = "BK"   
+WHITE_KING = "WK"
+BLACK_KING = "BK"
+
+PIECES = {WHITE: (WHITE, WHITE_KING), BLACK: (BLACK, BLACK_KING)}
 
 
 class GameEngine:
+    AXES = [(1, 0), (0, 1), (1, -1)]
     DIRECTIONS = [
         (1, 0),
         (-1, 0),
@@ -87,9 +88,6 @@ class GameEngine:
     # =========================
     # 2. Serialization
     # =========================
-    def clone(self):
-        return deepcopy(self)
-
     def serialize_state(self):
         return {
             "board": {f"{q},{r}": value for (q, r), value in self.board.items()},
@@ -133,15 +131,8 @@ class GameEngine:
     def opposite_direction(self, direction):
         return -direction[0], -direction[1]
 
-    def direction_between(self, source, target):
-        delta = (target[0] - source[0], target[1] - source[1])
-        if delta in self.DIRECTIONS:
-            return delta
-        return None
-
     def _belongs_to(self, piece, player):
-        if player == WHITE: return piece in (WHITE, WHITE_KING)
-        return piece in (BLACK, BLACK_KING)
+        return piece in PIECES[player]
 
     def is_same_player(self, coord, player):
         return self.in_bounds(coord) and self._belongs_to(self.get_piece(coord), player)
@@ -187,8 +178,13 @@ class GameEngine:
             return False
         if direction not in self.DIRECTIONS:
             return False
-        inline = axis is None or direction == axis or direction == self.opposite_direction(axis)
-        if inline:
+        return self._can_move(group, axis, direction, player)
+
+    def is_inline(self, axis, direction):
+        return axis is None or direction == axis or direction == self.opposite_direction(axis)
+
+    def _can_move(self, group, axis, direction, player):
+        if self.is_inline(axis, direction):
             return self._can_inline_move(group, direction, player)
         return self._can_lateral_move(group, direction)
 
@@ -226,8 +222,7 @@ class GameEngine:
             return False
         group = tuple(sorted(tuple(coord) for coord in group))
         axis = self.get_group_axis(group)
-        inline = axis is None or direction == axis or direction == self.opposite_direction(axis)
-        if inline:
+        if self.is_inline(axis, direction):
             self._apply_inline_move(group, direction, player)
         else:
             self._apply_lateral_move(group, direction)
@@ -279,56 +274,42 @@ class GameEngine:
     # =========================
     # 6. Move Generation
     # =========================
-    def get_valid_groups(self, player=None):
-        player = player or self.current_player
-        groups = set()
+    def get_valid_groups(self, player):
+        """Every line of 1 to 3 marbles of one colour, as (group, axis).
+
+        Lines are only extended along the three AXES, so each group comes up
+        once and its cells are already sorted along the axis.
+        """
+        own = PIECES[player]
+        groups = []
         for coord, piece in self.board.items():
-            if not self._belongs_to(piece, player):
+            if piece not in own:
                 continue
-            groups.add((coord,))
-            for direction in self.DIRECTIONS:
-                second = self.add(coord, direction)
-                if self._belongs_to(self.get_piece(second), player):
-                    groups.add(tuple(sorted((coord, second))))
-                    third = self.add(second, direction)
-                    if self._belongs_to(self.get_piece(third), player):
-                        groups.add(tuple(sorted((coord, second, third))))
-        return [tuple(group) for group in groups]
+            groups.append(((coord,), None))
+            for axis in self.AXES:
+                second = self.add(coord, axis)
+                if self.board.get(second) not in own:
+                    continue
+                groups.append(((coord, second), axis))
+                third = self.add(second, axis)
+                if self.board.get(third) in own:
+                    groups.append(((coord, second, third), axis))
+        return groups
 
     def get_valid_moves(self, player=None):
         player = player or self.current_player
-        moves = []
-        for group in self.get_valid_groups(player):
-            for direction in self.DIRECTIONS:
-                if self.is_valid_group_move(group, direction, player):
-                    moves.append((group, direction))
-        return moves
+        return [
+            (group, direction)
+            for group, axis in self.get_valid_groups(player)
+            for direction in self.DIRECTIONS
+            if self._can_move(group, axis, direction, player)
+        ]
 
     # =========================
     # 7. Game Over / Winner
     # =========================
     def is_game_over(self):
-        if self.mode == "king":
-            return (
-                self.white_king_out
-                or self.black_king_out
-                or not bool(self.get_valid_moves(self.current_player))
-            )
-
-        if self.mode == "hard":
-            return (
-                self.white_out >= 6
-                or self.black_out >= 6
-                or self.white_king_out
-                or self.black_king_out
-                or not bool(self.get_valid_moves(self.current_player))
-            )
-
-        return (
-            self.white_out >= 6
-            or self.black_out >= 6
-            or not bool(self.get_valid_moves(self.current_player))
-        )
+        return self.get_winner() is not None or not self.get_valid_moves()
 
     def get_winner(self):
         if self.mode == "king":

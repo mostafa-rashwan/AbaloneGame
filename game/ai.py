@@ -1,460 +1,311 @@
-"""Computer player: iterative-deepening minimax with alpha-beta pruning."""
+"""Computer player: iterative-deepening minimax with alpha-beta pruning.
+
+The search always looks from the AI's side: its own turns maximise the score
+and the human's turns minimise it.
+"""
 
 import random
 import time
 
-from .game_engine import BLACK, BLACK_KING, EMPTY, WHITE, WHITE_KING
+from .game_engine import BLACK, BLACK_KING, EMPTY, PIECES, WHITE, WHITE_KING, GameEngine
+
+WIN_SCORE = 1_000_000
+
+# root_moves:  how many moves the AI considers for itself (None = all of them)
+# branch_cap:  how many of the best-looking moves are searched deeper in the tree
+# tolerance:   the AI picks at random among moves this close to the best score
+LEVELS = {
+    "easy": {"time_limit": 0.4, "max_depth": 2, "root_moves": 8, "branch_cap": 8, "tolerance": 1500},
+    "medium": {"time_limit": 0.8, "max_depth": 3, "root_moves": None, "branch_cap": 14, "tolerance": 800},
+    "hard": {"time_limit": 1.5, "max_depth": 4, "root_moves": None, "branch_cap": 18, "tolerance": 0},
+}
+
+# How a stored score relates to the real one. Alpha-beta stops early, so a
+# score can be exact or only a limit on the real value.
+EXACT, AT_LEAST, AT_MOST = "exact", "at least", "at most"
+
+
+def distance(a, b=(0, 0)):
+    dq, dr = a[0] - b[0], a[1] - b[1]
+    return max(abs(dq), abs(dr), abs(dq + dr))
+
+
+def _neighbours():
+    cells = GameEngine().board
+    return {
+        (q, r): [(q + dq, r + dr) for dq, dr in GameEngine.DIRECTIONS]
+        for q, r in cells
+    }
+
+
+CENTRE_DISTANCE = {coord: distance(coord) for coord in GameEngine().board}
+NEIGHBOURS = _neighbours()  # in the order of GameEngine.DIRECTIONS
+
+
+class OutOfTime(Exception):
+    pass
 
 
 class MinimaxAI:
+    CAPTURE_WEIGHT = 10_000
+    CENTRE_WEIGHT = {0: 1500, 1: 1200, 2: 900, 3: 300, 4: -600}
+    ATTACK_WEIGHT = 200
+    COHESION_WEIGHT = 50
+
     def __init__(self, engine):
         self.engine = engine
         self.player = engine.current_player
+        self.opponent = BLACK if self.player == WHITE else WHITE
 
-    _CAPTURE_W   = 10_000
-    _CENTER_MULT =    300
-    _CENTER_W    = {0: 5, 1: 4, 2: 3, 3: 1, 4: -2}
-    _ATTACK_W    =    200
-    _COHESION_W  =     50
+    # ── Choosing a move ───────────────────────────────────────
 
-    _PHASE_MID  = 4
-    _PHASE_LATE = 10
+    def get_ai_move(self, difficulty="hard"):
+        """Return the chosen (group, direction), or None if there is no legal move."""
+        level = LEVELS[difficulty]
+        self.evaluate = {
+            "easy": self.evaluate_easy,
+            "medium": self.evaluate_king_mode,
+            "hard": self.evaluate_board,
+        }[difficulty]
+        self.branch_cap = level["branch_cap"]
+        self.deadline = time.time() + level["time_limit"]
+        self.table = {}
 
-    _DIST_CACHE: dict = {}
+        moves = self.engine.get_valid_moves()
+        if not moves:
+            return None
+        if level["root_moves"]:
+            random.shuffle(moves)
+            moves = moves[:level["root_moves"]]
+        moves.sort(key=self._move_priority, reverse=True)
 
-    @classmethod
-    def _build_dist_cache(cls):
-        for q in range(-4, 5):
-            for r in range(-4, 5):
-                if -4 <= q + r <= 4:
-                    cls._DIST_CACHE[(q, r)] = max(abs(q), abs(r), abs(-q - r))
-    
-    @staticmethod
-    def _hex_dist(coord):
-        return MinimaxAI._DIST_CACHE.get(
-            coord, max(abs(coord[0]), abs(coord[1]), abs(-coord[0] - coord[1]))
-        )
+        best_move = moves[0]
+        state = self._save()
+        for depth in range(1, level["max_depth"] + 1):
+            try:
+                best_move = self._search_root(moves, depth, level["tolerance"])
+            except OutOfTime:
+                self._restore(state)
+                break
+            # Searching the best move first makes the next depth prune more.
+            moves.remove(best_move)
+            moves.insert(0, best_move)
+        return best_move
 
-    def _game_phase(self):
-        total_out = self.engine.white_out + self.engine.black_out
-        if total_out < self._PHASE_MID:
-            return "early"
-        if total_out < self._PHASE_LATE:
-            return "mid"
-        return "late"
+    def _search_root(self, moves, depth, tolerance):
+        best = float("-inf")
+        scored = []
+        for move in moves:
+            state = self._save()
+            self._play(move)
+            # Keeping alpha a tolerance below the best score makes every score
+            # inside the tolerance exact, so near-equal moves compare fairly.
+            score = self._alphabeta(depth - 1, best - tolerance, float("inf"), False)
+            self._restore(state)
+            scored.append((move, score))
+            best = max(best, score)
 
-    def _board_hash(self):
+        if tolerance:
+            return random.choice([move for move, score in scored if score > best - tolerance])
+        return next(move for move, score in scored if score == best)
+
+    def _alphabeta(self, depth, alpha, beta, maximizing):
+        if self.engine.get_winner():
+            # The remaining depth is added so that a quicker win scores higher.
+            score = self.evaluate()
+            return score + depth if score > 0 else score - depth
+        if depth == 0:
+            return self.evaluate()
+        if time.time() >= self.deadline:
+            raise OutOfTime
+
+        key = self._position_key()
+        if key in self.table:
+            stored_depth, bound, score = self.table[key]
+            if stored_depth == depth and (
+                bound == EXACT
+                or (bound == AT_LEAST and score >= beta)
+                or (bound == AT_MOST and score <= alpha)
+            ):
+                return score
+
+        moves = self.engine.get_valid_moves()
+        if not moves:
+            return self.evaluate()
+        moves.sort(key=self._move_priority, reverse=True)
+
+        low, high = alpha, beta
+        best = float("-inf") if maximizing else float("inf")
+        for move in moves[:self.branch_cap]:
+            state = self._save()
+            self._play(move)
+            score = self._alphabeta(depth - 1, low, high, not maximizing)
+            self._restore(state)
+            if maximizing:
+                best = max(best, score)
+                low = max(low, best)
+            else:
+                best = min(best, score)
+                high = min(high, best)
+            if low >= high:
+                break
+
+        bound = AT_MOST if best <= alpha else AT_LEAST if best >= beta else EXACT
+        self.table[key] = (depth, bound, best)
+        return best
+
+    # ── Trying moves and taking them back ─────────────────────
+
+    def _save(self):
+        engine = self.engine
         return (
-            frozenset((k, v) for k, v in self.engine.board.items() if v != EMPTY),
-            self.engine.white_out,
-            self.engine.black_out,
-            self.engine.white_king_out,
-            self.engine.black_king_out,
-            self.engine.current_player,
+            dict(engine.board), engine.white_out, engine.black_out,
+            engine.white_king_out, engine.black_king_out, engine.current_player,
         )
 
+    def _restore(self, state):
+        engine = self.engine
+        (
+            board, engine.white_out, engine.black_out,
+            engine.white_king_out, engine.black_king_out, engine.current_player,
+        ) = state
+        engine.board = dict(board)
 
-    def _make_move(self, group, direction):
-        old_wo  = self.engine.white_out
-        old_bo  = self.engine.black_out
-        old_wko = self.engine.white_king_out
-        old_bko = self.engine.black_king_out
-        old_player = self.engine.current_player
+    def _play(self, move):
+        self.engine.apply_group_move(*move)
 
-        player   = self.engine.current_player
-        opponent = BLACK if player == WHITE else WHITE
+    def _position_key(self):
+        # The cells are always stored in the same order, so the pieces are enough.
+        # Captured marbles are the ones missing from the board.
+        return tuple(self.engine.board.values()), self.engine.current_player
 
-        axis   = self.engine.get_group_axis(group)
-        inline = (axis is None or direction == axis or direction == self.engine.opposite_direction(axis))
+    # ── Move ordering ─────────────────────────────────────────
 
-        touched = set(group)
-        for coord in group:
-            touched.add(self.engine.add(coord, direction))
+    def _move_priority(self, move):
+        """Guess how good a move is, so that the search tries strong moves first."""
+        group, direction = move
+        engine = self.engine
+        board = engine.board
+        player = engine.current_player
+        inline = engine.is_inline(engine.get_group_axis(group), direction)
+
+        priority = 0
         if inline:
-            head = self.engine.get_group_head(group, direction)
-            ptr  = self.engine.add(head, direction)
-            while ptr in self.engine.board and self.engine.board.get(ptr) not in (EMPTY, None):
-                touched.add(ptr)
-                touched.add(self.engine.add(ptr, direction))
-                ptr = self.engine.add(ptr, direction)
+            priority += 50_100 if len(group) == 3 else 10_100
+            if len(group) > 1:
+                priority += self._push_priority(group, direction, player)
 
-        changed = [(c, self.engine.board.get(c, EMPTY)) for c in touched if c in self.engine.board]
+        weights = self.CENTRE_WEIGHT
+        gain = 0
+        for coord in group:
+            target = engine.add(coord, direction)
+            gain += weights[CENTRE_DISTANCE[target]] - weights[CENTRE_DISTANCE[coord]]
+        return priority + max(gain, 0) * 10 // 3
 
-        self.engine.apply_group_move(group, direction, switch=True)
+    def _push_priority(self, group, direction, player):
+        engine = self.engine
+        pushed = engine.get_line_from(engine.get_group_head(group, direction), direction)
+        if not pushed:
+            return 0
+        if not engine.in_bounds(engine.add(pushed[-1], direction)):
+            return 10_000_000
+        priority = 500_000
+        for coord in pushed:
+            priority += {4: 200_000, 3: 80_000}.get(CENTRE_DISTANCE[coord], 0)
+            free = sum(engine.board.get(cell) == EMPTY for cell in NEIGHBOURS[coord])
+            if free <= 2:
+                priority += 100_000
+        return priority
 
-        return (changed, old_wo, old_bo, old_wko, old_bko, old_player)
+    # ── Evaluation: positive is good for the AI ───────────────
 
-    def _undo_move(self, undo_record):
-        changed, old_wo, old_bo, old_wko, old_bko, old_player = undo_record
-        for coord, value in changed:
-            self.engine.board[coord] = value
-        self.engine.white_out      = old_wo
-        self.engine.black_out      = old_bo
-        self.engine.white_king_out = old_wko
-        self.engine.black_king_out = old_bko
-        self.engine.current_player = old_player
+    def _material(self):
+        engine = self.engine
+        lost = {WHITE: engine.white_out, BLACK: engine.black_out}
+        return (lost[self.opponent] - lost[self.player]) * self.CAPTURE_WEIGHT
 
+    def _result(self):
+        """Score of a finished game, or None while it is still open."""
+        winner = self.engine.get_winner()
+        if winner is None:
+            return None
+        return WIN_SCORE if winner == self.player else -WIN_SCORE
 
-    def evaluate_board(self, player=None):
-        player   = player or self.engine.current_player
-        opponent = BLACK if player == WHITE else WHITE
-        winner   = self.engine.get_winner()
-        if winner:
-            return 1_000_000 if winner == player else -1_000_000
-        phase    = self._game_phase()
+    def evaluate_board(self):
+        """Captured marbles, control of the centre, attacking lines and cohesion."""
+        result = self._result()
+        if result is not None:
+            return result
 
-        if phase == "early":
-            center_scale, attack_scale = 1.4, 0.8
-        elif phase == "mid":
-            center_scale, attack_scale = 1.0, 1.0
+        # Holding the centre matters most early on, attacking matters most late.
+        captured = self.engine.white_out + self.engine.black_out
+        if captured < 4:
+            centre_scale, attack_scale = 1.4, 0.8
+        elif captured < 10:
+            centre_scale, attack_scale = 1.0, 1.0
         else:
-            center_scale, attack_scale = 0.6, 1.4
+            centre_scale, attack_scale = 0.6, 1.4
 
-        score = 0
+        own_centre, own_attack, own_cohesion = self._position_terms(self.player)
+        opp_centre, opp_attack, opp_cohesion = self._position_terms(self.opponent)
+        return (
+            self._material()
+            + int((own_centre - opp_centre) * centre_scale)
+            + int(own_attack * attack_scale)
+            - int(opp_attack * attack_scale)
+            + own_cohesion - opp_cohesion
+        )
 
-        my_lost  = self.engine.black_out if player == BLACK else self.engine.white_out
-        opp_lost = self.engine.white_out if player == BLACK else self.engine.black_out
-        score += (opp_lost - my_lost) * self._CAPTURE_W
+    def _position_terms(self, player):
+        board = self.engine.board
+        own = PIECES[player]
+        theirs = PIECES[BLACK if player == WHITE else WHITE]
+        centre = attack = pairs = 0
+        for coord, piece in board.items():
+            if piece not in own:
+                continue
+            centre += self.CENTRE_WEIGHT[CENTRE_DISTANCE[coord]]
+            for (q, r), (dq, dr) in zip(NEIGHBOURS[coord], GameEngine.DIRECTIONS):
+                if board.get((q, r)) not in own:
+                    continue
+                pairs += 1
+                # Two or three in a row facing an opponent can push it.
+                second = board.get((q + dq, r + dr))
+                if second in theirs:
+                    attack += self.ATTACK_WEIGHT
+                elif second in own and board.get((q + 2 * dq, r + 2 * dr)) in theirs:
+                    attack += self.ATTACK_WEIGHT * 2
+        # Each touching pair was counted from both of its ends.
+        return centre, attack // 2, pairs // 2 * self.COHESION_WEIGHT
 
-        board    = self.engine.board
-        dist_c   = self._DIST_CACHE
-        cw       = self._CENTER_W
-        cm       = self._CENTER_MULT
-        center_score = 0
+    def evaluate_easy(self):
+        """Only captured marbles, blurred by noise so that the AI makes mistakes."""
+        result = self._result()
+        if result is not None:
+            return result
+        return self._material() + random.randint(-800, 800)
+
+    def evaluate_king_mode(self):
+        """King safety: keep ours central, drive theirs outwards and surround it."""
+        result = self._result()
+        if result is not None:
+            return result
+
+        board = self.engine.board
+        own = PIECES[self.player]
+        kings = {piece: coord for coord, piece in board.items() if piece in (WHITE_KING, BLACK_KING)}
+        own_king, their_king = kings[own[1]], kings[PIECES[self.opponent][1]]
+
+        score = CENTRE_DISTANCE[their_king] * 700 - CENTRE_DISTANCE[own_king] * 600
         for coord, piece in board.items():
             if piece == EMPTY:
                 continue
-            w = cw.get(dist_c.get(coord, 4), -2) * cm
-            if self.engine._belongs_to(piece, player):
-                center_score += w
+            centrality = (4 - CENTRE_DISTANCE[coord]) * 30
+            if piece in own:
+                score += centrality
+                gap = distance(coord, their_king)
+                if gap <= 3:
+                    score += 150 // gap
             else:
-                center_score -= w
-        score += int(center_score * center_scale)
-
-        score += int(self._attack_score(player, opponent) * attack_scale)
-        score -= int(self._attack_score(opponent, player) * attack_scale)
-
-        score += self._cohesion_score(player)
-        score -= self._cohesion_score(opponent)
-
-        return score
-
-    def evaluate_board_easy(self, player=None):
-        player   = player or self.engine.current_player
-        my_lost  = self.engine.black_out if player == BLACK else self.engine.white_out
-        opp_lost = self.engine.white_out if player == BLACK else self.engine.black_out
-        score = (opp_lost - my_lost) * self._CAPTURE_W
-        score += random.randint(-800, 800)
-        return score
-
-    def evaluate_board_medium(self, player=None):
-        player      = player or self.engine.current_player
-        player_king = WHITE_KING if player == WHITE else BLACK_KING
-        opp_king    = BLACK_KING if player == WHITE else WHITE_KING
-
-        if self.engine.white_king_out:
-            return -1_000_000 if player == WHITE else 1_000_000
-        if self.engine.black_king_out:
-            return  1_000_000 if player == WHITE else -1_000_000
-
-        my_king_pos = opp_king_pos = None
-        for coord, piece in self.engine.board.items():
-            if piece == player_king: my_king_pos  = coord
-            elif piece == opp_king:  opp_king_pos = coord
-
-        score = 0
-
-        if my_king_pos:
-            score -= self._hex_dist(my_king_pos) * 600
-
-        if opp_king_pos:
-            score += self._hex_dist(opp_king_pos) * 700
-
-        if opp_king_pos:
-            oq, orr = opp_king_pos
-            for coord, piece in self.engine.board.items():
-                if piece == EMPTY or not self.engine._belongs_to(piece, player):
-                    continue
-                d = max(abs(coord[0]-oq), abs(coord[1]-orr),
-                        abs((-coord[0]-coord[1])-(-oq-orr)))
-                if d <= 3:
-                    score += 150 // max(d, 1)
-
-        for coord, piece in self.engine.board.items():
-            if piece == EMPTY: continue
-            d = self._hex_dist(coord)
-            if self.engine._belongs_to(piece, player): score += (4 - d) * 30
-            else:                               score -= (4 - d) * 30
-
-        score += random.randint(-200, 200)
-        return score
-
-    def _edge_kill_bonus(self, move):
-        group, direction = move
-        player = self.engine.current_player
-        opponent = BLACK if player == WHITE else WHITE
-
-        head = self.engine.get_group_head(group, direction)
-        next_cell = self.engine.add(head, direction)
-
-        if self.engine.get_piece(next_cell) != opponent:
-            return 0
-
-        opp_line = self.engine.get_line_from(head, direction)
-        if not opp_line:
-            return 0
-
-        score = 0
-
-        for c in opp_line:
-            dist = max(abs(c[0]), abs(c[1]), abs(-c[0]-c[1]))
-
-            if dist == 4:
-                score += 200_000
-            elif dist == 3:
-                score += 80_000
-
-            empty_neighbors = 0
-            for d in self.engine.DIRECTIONS:
-                n = self.engine.add(c, d)
-                if self.engine.in_bounds(n) and self.engine.get_piece(n) == EMPTY:
-                    empty_neighbors += 1
-
-            if empty_neighbors <= 2:
-                score += 100_000
-
-        return score
-    
-    def _attack_score(self, attacker, defender):
-        score = 0
-        board = self.engine.board
-        add   = self.engine.add
-        for coord, piece in board.items():
-            if piece != attacker:
-                continue
-            for direction in self.engine.DIRECTIONS:
-                n1 = add(coord, direction)
-                p1 = board.get(n1)
-                if p1 == attacker:
-                    n2 = add(n1, direction)
-                    p2 = board.get(n2)
-                    if p2 == defender:
-                        score += self._ATTACK_W
-                    elif p2 == attacker:
-                        n3 = add(n2, direction)
-                        if board.get(n3) == defender:
-                            score += self._ATTACK_W * 2
-        return score // 2
-
-    def _cohesion_score(self, player):
-        score     = 0
-        board     = self.engine.board
-        add       = self.engine.add
-        half_dirs = self.engine.DIRECTIONS[:3]
-        for coord, piece in board.items():
-            if piece != player:
-                continue
-            for direction in half_dirs:
-                if board.get(add(coord, direction)) == player:
-                    score += self._COHESION_W
-        return score
-
-
-    def _move_priority(self, move):
-        group, direction = move
-        player   = self.engine.current_player
-        opponent = BLACK if player == WHITE else WHITE
-        board    = self.engine.board
-
-        axis   = self.engine.get_group_axis(group)
-        inline = (axis is None or direction == axis or direction == self.engine.opposite_direction(axis))
-
-        push_score = 0
-        if inline and len(group) >= 2:
-            head      = self.engine.get_group_head(group, direction)
-            next_cell = self.engine.add(head, direction)
-            if board.get(next_cell) == opponent:
-                opp_line = self.engine.get_line_from(head, direction)
-                after    = self.engine.add(opp_line[-1], direction) if opp_line else None
-                if after is not None and after not in board:
-                    push_score = 10_000_000
-                else:
-                    push_score = 500_000
-                    
-        size_bonus = (50_000 if len(group) == 3 else 10_000) if inline else 0
-
-        dist_c = self._DIST_CACHE
-        cw     = self._CENTER_W
-        center_delta = 0
-        for coord in group:
-            dest = self.engine.add(coord, direction)
-            if dest in board:
-                center_delta += cw.get(dist_c.get(dest, 4), -2) - cw.get(dist_c.get(coord, 4), -2)
-        center_bonus = max(center_delta, 0) * 1_000
-
-        inline_bonus = 100 if inline else 0
-        edge_bonus = self._edge_kill_bonus(move)
-        return push_score + edge_bonus + size_bonus + center_bonus + inline_bonus
-
-    def get_ai_move(self, difficulty="hard"):
-        valid_moves = self.engine.get_valid_moves(self.engine.current_player)
-        if not valid_moves:
-            return None
-
-        if difficulty == "hard":
-            for move in valid_moves:
-                group, direction = move
-                player   = self.engine.current_player
-                opponent = BLACK if player == WHITE else WHITE
-                axis   = self.engine.get_group_axis(group)
-                inline = (axis is None
-                        or direction == axis
-                        or direction == self.engine.opposite_direction(axis))
-                if not inline or len(group) < 2:
-                    continue
-                head      = self.engine.get_group_head(group, direction)
-                next_cell = self.engine.add(head, direction)
-                if self.engine.get_piece(next_cell) != opponent:
-                    continue
-                opp_line = self.engine.get_line_from(head, direction)
-                if not opp_line:
-                    continue
-                after = self.engine.add(opp_line[-1], direction)
-                if after not in self.engine.board:
-                    return move
-
-            time_limit = 1.5
-            max_depth  = 4
-            branch_cap = 18
-            eval_fn    = self.evaluate_board
-
-        elif difficulty == "easy":
-            time_limit = 0.4
-            max_depth  = 2
-            branch_cap = 8
-            eval_fn    = self.evaluate_board_easy
-
-        elif difficulty == "medium":
-            time_limit = 0.8
-            max_depth  = 3
-            branch_cap = 14
-            eval_fn    = self.evaluate_board_medium
-
-        if difficulty == "hard":
-            ordered = sorted(valid_moves, key=self._move_priority, reverse=True)
-        else:
-            ordered = list(valid_moves)
-            random.shuffle(ordered)
-        ordered = ordered[:branch_cap]
-
-        best_move  = ordered[0]
-        deadline   = time.time() + time_limit
-        tt         = {}
-
-        for depth in range(1, max_depth + 1):
-            if time.time() >= deadline:
-                break
-
-            iter_best_score  = float("-inf")
-            iter_best_move   = best_move
-            iter_move_scores = []
-            alpha            = float("-inf")
-            beta             = float("inf")
-            opponent         = BLACK if self.engine.current_player == WHITE else WHITE
-
-            for move in ordered:
-                if time.time() >= deadline:
-                    break
-                undo = self._make_move(move[0], move[1])
-                score = self._alphabeta(
-                    depth - 1, opponent, alpha, beta, False,
-                    deadline, tt, branch_cap, eval_fn    # ← eval_fn passed here
-                )
-                self._undo_move(undo)
-
-                iter_move_scores.append((move, score))
-                if score > iter_best_score:
-                    iter_best_score = score
-                    iter_best_move  = move
-                alpha = max(alpha, iter_best_score)
-                if beta <= alpha:
-                    break
-
-            if time.time() < deadline or depth == 1:
-                if difficulty in ("easy", "medium") and iter_move_scores:
-                    threshold   = 800 if difficulty == "medium" else 1500
-                    close_moves = [m for m, s in iter_move_scores
-                                   if s >= iter_best_score - threshold]
-                    best_move = random.choice(close_moves) if close_moves else iter_best_move
-                else:
-                    best_move = iter_best_move
-
-            if difficulty == "hard" and iter_best_move in ordered:
-                ordered.remove(iter_best_move)
-                ordered.insert(0, iter_best_move)
-
-        return best_move
-
-    def _alphabeta(self, depth, player, alpha, beta, maximizing,
-                   deadline, tt, branch_cap, eval_fn=None):
-        if eval_fn is None:
-            eval_fn = self.evaluate_board
-
-        if self.engine.is_game_over():
-            return eval_fn(self.player)
-        if depth == 0:
-            return eval_fn(self.player)
-
-        if time.time() >= deadline:
-            return eval_fn(self.player)
-
-        key = self._board_hash()
-        if key in tt:
-            cached_depth, cached_score = tt[key]
-            if cached_depth >= depth:
-                return cached_score
-
-        valid_moves = self.engine.get_valid_moves(player)
-        if not valid_moves:
-            return eval_fn(self.player)
-
-        if depth >= 2:
-            ordered = sorted(valid_moves, key=self._move_priority, reverse=True)
-        else:
-            ordered = valid_moves
-        ordered = ordered[:branch_cap]
-
-        opponent = BLACK if player == WHITE else WHITE
-
-        if maximizing:
-            value = float("-inf")
-            for move in ordered:
-                undo  = self._make_move(move[0], move[1])
-                value = max(
-                    value,
-                    self._alphabeta(depth - 1, opponent, alpha, beta, False,
-                                    deadline, tt, branch_cap, eval_fn)
-                )
-                self._undo_move(undo)
-                alpha = max(alpha, value)
-                if alpha >= beta:
-                    break
-        else:
-            value = float("inf")
-            for move in ordered:
-                undo  = self._make_move(move[0], move[1])
-                value = min(
-                    value,
-                    self._alphabeta(depth - 1, opponent, alpha, beta, True,
-                                    deadline, tt, branch_cap, eval_fn)
-                )
-                self._undo_move(undo)
-                beta = min(beta, value)
-                if beta <= alpha:
-                    break
-
-        tt[key] = (depth, value)
-        return value
-
-
-MinimaxAI._build_dist_cache()
+                score -= centrality
+        return score + random.randint(-200, 200)

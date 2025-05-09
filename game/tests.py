@@ -159,6 +159,16 @@ class EvaluationTests(SimpleTestCase):
         engine.black_out, engine.black_king_out = 1, True
         self.assertLess(self.score_for_black(engine), five_marbles_down)
 
+    def test_king_mode_values_the_marbles_that_guard_the_king(self):
+        engine = position({(0, 0): BLACK_KING, (1, 0): WHITE_KING}, "king", BLACK)
+
+        def average_score():
+            return sum(MinimaxAI(engine).evaluate_king_mode() for _ in range(200)) / 200
+
+        even = average_score()
+        engine.black_out = 1
+        self.assertLess(average_score(), even - 500)
+
     def test_a_king_is_scored_like_any_other_marble_of_its_colour(self):
         def score(own, theirs):
             marbles = {(-1, 0): BLACK, (0, 0): own, (1, 0): theirs}

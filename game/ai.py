@@ -51,6 +51,7 @@ class MinimaxAI:
     CENTRE_WEIGHT = {0: 1500, 1: 1200, 2: 900, 3: 300, 4: -600}
     ATTACK_WEIGHT = 200
     COHESION_WEIGHT = 50
+    KING_MODE_CAPTURE_WEIGHT = 1000
 
     def __init__(self, engine):
         self.engine = engine
@@ -219,10 +220,10 @@ class MinimaxAI:
 
     # ── Evaluation: positive is good for the AI ───────────────
 
-    def _material(self):
+    def _captures_ahead(self):
         engine = self.engine
         lost = {WHITE: engine.white_out, BLACK: engine.black_out}
-        return (lost[self.opponent] - lost[self.player]) * self.CAPTURE_WEIGHT
+        return lost[self.opponent] - lost[self.player]
 
     def _result(self):
         """Score of a finished game, or None while it is still open."""
@@ -249,7 +250,7 @@ class MinimaxAI:
         own_centre, own_attack, own_cohesion = self._position_terms(self.player)
         opp_centre, opp_attack, opp_cohesion = self._position_terms(self.opponent)
         return (
-            self._material()
+            self._captures_ahead() * self.CAPTURE_WEIGHT
             + int((own_centre - opp_centre) * centre_scale)
             + int(own_attack * attack_scale)
             - int(opp_attack * attack_scale)
@@ -283,7 +284,7 @@ class MinimaxAI:
         result = self._result()
         if result is not None:
             return result
-        return self._material() + random.randint(-800, 800)
+        return self._captures_ahead() * self.CAPTURE_WEIGHT + random.randint(-800, 800)
 
     def evaluate_king_mode(self):
         """King safety: keep ours central, drive theirs outwards and surround it."""
@@ -296,7 +297,9 @@ class MinimaxAI:
         kings = {piece: coord for coord, piece in board.items() if piece in (WHITE_KING, BLACK_KING)}
         own_king, their_king = kings[own[1]], kings[PIECES[self.opponent][1]]
 
-        score = CENTRE_DISTANCE[their_king] * 700 - CENTRE_DISTANCE[own_king] * 600
+        # Captures do not win here, but the marbles are the king's defence.
+        score = self._captures_ahead() * self.KING_MODE_CAPTURE_WEIGHT
+        score += CENTRE_DISTANCE[their_king] * 700 - CENTRE_DISTANCE[own_king] * 600
         for coord, piece in board.items():
             if piece == EMPTY:
                 continue

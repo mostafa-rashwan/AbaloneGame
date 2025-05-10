@@ -97,7 +97,7 @@ function render() {
     if (piece !== ".") drawMarble(contents, piece);
     if (lastLanding.includes(key)) svg("circle", { class: "ring last", r: 45 }, contents);
     if (selected) svg("circle", { class: "ring selected", r: 45 }, contents);
-    if (move) drawArrow(contents, move.direction);
+    if (move) drawArrow(contents, move.direction, piece !== ".");
 
     cell.setAttribute("class", `cell${own ? " selectable" : ""}${move ? " target" : ""}`);
     cell.setAttribute("tabindex", key === focused ? 0 : -1);
@@ -107,15 +107,18 @@ function render() {
   const goal = MARBLES_TO_WIN ? ` of ${MARBLES_TO_WIN}` : "";
   document.getElementById("captured-player").textContent = state.captured.player + goal;
   document.getElementById("captured-ai").textContent = state.captured.ai + goal;
+  document.querySelector("#new-game button").classList.toggle("primary", state.gameOver);
   renderStatus();
   renderHistory();
 }
 
-function drawArrow(parent, direction) {
+function drawArrow(parent, direction, isPush) {
+  // On a push the arrow sits at the marble's edge, so the marble stays visible.
+  const shift = isPush ? -44 : 0;
   const { x, y } = cellCentre(direction.join());
   const angle = Math.atan2(y, x) * 180 / Math.PI;
   svg("path", {
-    class: "arrow", d: "M-26 -9 H2 V-24 L28 0 L2 24 V9 H-26 Z", transform: `rotate(${angle})`,
+    class: "arrow", d: "M-26 -9 H2 V-24 L28 0 L2 24 V9 H-26 Z", transform: `rotate(${angle}) translate(${shift} 0)`,
   }, parent);
 }
 

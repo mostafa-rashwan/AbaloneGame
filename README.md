@@ -1,196 +1,108 @@
-# 🎮 Abalone Game (Django + JavaScript + AI Engine)
+# Abalone
 
-![Python](https://img.shields.io/badge/Python-3.11+-blue?logo=python)
-![Django](https://img.shields.io/badge/Django-Backend-green?logo=django)
-![JavaScript](https://img.shields.io/badge/JavaScript-Frontend-yellow?logo=javascript)
-![AI](https://img.shields.io/badge/AI-Minimax-orange)
+A browser version of the board game Abalone, played against a computer opponent.
+The rules and the AI are written in Python and served by Django; the page is plain
+JavaScript and SVG. It started as coursework for an AI 1 course.
 
-A full-stack implementation of the classic strategic board game **Abalone**, built with a custom hex-grid engine, interactive web interface, and AI opponent using Minimax + Alpha-Beta pruning.
+![Expert game with two white marbles selected and an arrow for the push they can make](docs/game.jpg)
 
----
+## Run it
 
-# 🚀 Features
+Needs Python 3.12 or newer (Django 6.0 does not support older versions).
 
-## 🎯 Core Game
-
-* 🟣 Hexagonal board (61 cells)
-* ⚫⚪ Two-player system (White vs Black)
-* 💥 Push mechanics (inline & lateral moves)
-* 🎯 Capture system (push marbles off board)
-* 🔄 Turn-based gameplay
-
----
-
-## 🧠 AI System
-
-* 🤖 Minimax algorithm
-* ⚡ Alpha-Beta pruning optimization
-* 📊 Evaluation function:
-
-  * Captured marbles
-  * Piece advantage
-  * Positional strength
-
----
-
-## 🌐 Frontend (JavaScript + Canvas)
-
-* 🎮 Interactive hex board rendering
-* 🖱️ Click-to-move system
-* 📜 Move history tracking
-* 🎬 Smooth animations
-* 🔊 Sound effects (Web Audio API)
-
----
-
-## ⚙️ Backend (Django)
-
-* 🔌 REST-style game API
-* 💾 Session-based persistence
-* 📦 Game state serialization
-* ✅ Move validation engine
-* 🤖 AI move endpoint
-
----
-
-# 🧩 Project Structure
-
-```
-src/
-│
-├── project/              # ⚙️ Settings & main URLs
-│   ├── settings.py
-│   ├── urls.py
-│
-├── game/                # 🎮 Game app
-│   ├── game_engine.py   # 🧠 Core logic + AI
-│   ├── views.py         # 🔌 API endpoints
-│   ├── urls.py
-│   ├── templates/
-│   │   └── game/
-│
-├── home/                # 🏠 Home app
-│   ├── views.py
-│   ├── urls.py
-│   ├── templates/
-│   │   └── home/
-│
-├── static/              # 🎨 Static files
-│   ├── script.js        # 🖥️ Game frontend logic
-│   ├── home.js
-│
-├── db.sqlite3
-└── manage.py
-```
-
----
-
-# 🎮 How to Run
-
-## 1️⃣ Clone project
-
-```bash
-git clone <repo-url>
+```powershell
+git clone https://github.com/mostafa-rashwan/AbaloneGame.git
 cd AbaloneGame
-```
-
-## 2️⃣ Create virtual environment
-
-```bash
 python -m venv venv
-venv\Scripts\activate  # Windows
-```
-
-## 3️⃣ Install dependencies
-
-```bash
-pip install django
-```
-
-## 4️⃣ Run migrations
-
-```bash
+venv\Scripts\activate
+pip install -r requirements.txt
 python manage.py migrate
-```
-
-## 5️⃣ Start server
-
-```bash
 python manage.py runserver
 ```
 
-## 6️⃣ Open browser
+On macOS or Linux, activate with `source venv/bin/activate`. Then open
+http://127.0.0.1:8000/. `migrate` creates a small SQLite file that stores the
+games in progress.
+
+Run the tests with `python manage.py test`.
+
+## How to play
+
+You play White and move first.
+
+- Move one, two or three of your marbles in a straight line, one step in any of the six directions.
+- Click the marbles to select them, then click an arrow. Only legal moves get an arrow, and dashed rings show where the marbles will land.
+- A line moving along its own axis can push a shorter line of black marbles: two push one, three push one or two. The space behind them must be empty or off the board.
+- Sideways moves cannot push.
+
+The board also works from the keyboard: arrow keys move, Enter chooses, Escape clears the selection.
+
+| Mode | Pieces per side | You win by pushing off |
+| --- | --- | --- |
+| Easy | 14 marbles | 6 marbles |
+| King | 6 marbles and a king | the king |
+| Expert | 13 marbles and a king | 6 marbles or the king |
+
+Easy uses the standard rules and starting position, except that White moves first; in the
+official rules Black does. King and Expert are variants made for this project.
+
+![Home page with the three starting positions](docs/home.jpg)
+
+## How the AI works
+
+The AI is a minimax search with alpha-beta pruning, in [game/ai.py](game/ai.py).
+
+- **Iterative deepening.** It searches one turn ahead, then two, and so on until it reaches the depth limit or runs out of time. An unfinished depth is thrown away and the last finished one decides.
+- **Move ordering.** Moves that push a marble off are tried first, then other pushes, longer lines and moves towards the centre. Good moves first means more pruning. Below the first turn only the best-looking moves are searched, so the AI can miss a quiet reply.
+- **Transposition table.** Positions reached by different move orders are scored once. Each score is stored as exact, a lower bound or an upper bound, because a pruned branch only gives a bound.
+
+| Mode | Depth | Time limit | Moves searched per position | Evaluation |
+| --- | --- | --- | --- | --- |
+| Easy | 2 | 0.4 s | 8 | captured marbles plus random noise |
+| King | 3 | 0.8 s | 14 | distance of both kings from the centre, attackers near the enemy king, captured marbles, a little noise |
+| Expert | 4 | 1.5 s | 18 | captured marbles, control of the centre, lines ready to push, marbles that touch |
+
+For its own first move Easy looks at 8 random moves, while King and Expert look at all of
+them. Easy and King then pick at random among moves with nearly equal scores, so games differ.
+
+### Compared with the first version
+
+The first version of the AI scored positions backwards in two ways: losing a marble counted as
+a gain, and the sign of the score depended on whether the search depth was odd or even.
+`tools/ai_match.py` plays the current AI against that version, taken from the git history:
+
+```powershell
+python tools/ai_match.py hard --games 10 --workers 5
+```
+
+One run of 10 Expert games ended 9 to 1, with 48 marbles captured and 2 lost. Both sides had a
+fifth of the normal thinking time. Results vary between runs because the search is limited by time.
+In Easy and King mode most of these matches reach the 160-turn limit without a winner.
+
+## Structure
 
 ```
-http://127.0.0.1:8000/
+game/game_engine.py   board, legal moves, pushes, end of game
+game/ai.py            search and evaluation
+game/modes.py         the three modes
+game/views.py         pages and the JSON calls for moves
+game/tests.py         tests for the rules, the AI and the views
+home/                 home page
+static/board.js       board geometry and drawing, used by both pages
+static/game.js        selecting marbles, sending moves, showing the state
+static/sound.js       sounds
+tools/ai_match.py     match against the first version of the AI
 ```
 
----
+The server decides which moves are legal and sends the list with every position. The page only
+looks moves up in it. The game is kept in the Django session, so it survives a reload.
 
-# 🧠 Game Rules
+## Limits
 
-* Each player starts with 14 marbles
-* 🎯 Objective: push 6 opponent marbles off the board
-* Move 1–3 marbles per turn
-* Two move types:
+- One player against the computer; there is no two-player mode and no undo.
+- The King mode AI defends well but rarely attacks, so careful play from both sides can go on for a long time. There is no draw rule for repeated positions.
+- The settings are for running on your own machine: debug mode is on and the secret key is in the repository. Change both before putting it on a server.
 
-  * ↔️ Lateral move (sideways)
-  * ➡️ Inline move (push)
+## Author
 
----
-
-# ⚙️ AI Algorithm
-
-## 🧠 Minimax
-
-AI simulates future moves to choose optimal decision:
-
-* Maximize its score
-* Minimize opponent score
-
-## ⚡ Alpha-Beta Pruning
-
-Optimizes search by cutting unnecessary branches.
-
-## 📊 Evaluation Function
-
-```
-Score = (captured * 1000)
-      + (piece advantage * 10)
-      + positional advantage
-```
-
----
-
-# 🧠 Engine Highlights
-
-* 🧭 Axial coordinates (q, r)
-* 💥 Push & collision system
-* 📏 Group validation (1–3 marbles)
-* 📡 Line detection algorithm
-* 🔄 Deep cloning for AI simulation
-
----
-
-# 🎨 UI Features
-
-* 🟣 Canvas hex board
-* 🏷️ External coordinate labels
-* ➡️ Move hints & arrows
-* 🎬 Animations for moves
-* 🔊 Sound effects
-* 📜 Move history panel
-
----
-
-# 📊 Architecture
-
-```
-Frontend (JS)
-     ↓
-Django API (Views)
-     ↓
-Game Engine (Python)
-     ↓
-AI System (Minimax)
-```
+Mostafa Mohamed Rashwan

@@ -75,3 +75,5 @@ coverage.xml
 # ==========================================
 # بنستبعد ملفات الـ cache بتاعة الميجريشن بس، لكن بنسيب الملفات نفسها
 **/migrations/__pycache__/
+# Built by tools/build_site.py
+/site/

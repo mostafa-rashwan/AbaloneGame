@@ -8,7 +8,7 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="{% static 'style.css' %}">
 </head>
-<body>
+<body data-level="{{ level }}" {% if in_browser %}data-worker="{% static 'engine_worker.js' %}"{% else %}data-move="{% url 'game:move' %}" data-ai="{% url 'game:ai' %}"{% endif %}>
 <div class="game">
   <main>
     <header>
@@ -31,9 +31,14 @@
 
     <div class="actions">
       <button id="retry" class="primary" hidden>Try again</button>
+      {% if in_browser %}
+      <form id="new-game" action="{{ level }}.html">
+        <input type="hidden" name="new" value="1">
+      {% else %}
       <form id="new-game" method="post" action="{% url 'game:start' %}">
         {% csrf_token %}
         <input type="hidden" name="level" value="{{ level }}">
+      {% endif %}
         <button>New game</button>
       </form>
       <button id="sound"></button>
@@ -59,13 +64,9 @@
   </aside>
 </div>
 {{ state|json_script:"state" }}
-<script>
-  const MOVE_URL = "{% url 'game:move' %}";
-  const AI_URL = "{% url 'game:ai' %}";
-  const MARBLES_TO_WIN = {% if level == "medium" %}null{% else %}6{% endif %};
-</script>
 <script src="{% static 'board.js' %}"></script>
 <script src="{% static 'sound.js' %}"></script>
+<script src="{% if in_browser %}{% static 'in_browser.js' %}{% else %}{% static 'server.js' %}{% endif %}"></script>
 <script src="{% static 'game.js' %}"></script>
 </body>
 </html>

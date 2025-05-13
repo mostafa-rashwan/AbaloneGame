@@ -15,8 +15,8 @@
 
   <div class="modes">
     {% for level, mode in modes.items %}
-    <form class="mode" method="post" action="{% url 'game:start' %}">
-      {% csrf_token %}
+    <form class="mode" {% if in_browser %}action="{{ level }}.html"{% else %}method="post" action="{% url 'game:start' %}"{% endif %}>
+      {% if not in_browser %}{% csrf_token %}{% endif %}
       <svg class="board" id="board-{{ level }}" role="img" aria-label="Starting position: {{ mode.pieces }}"></svg>
       <h2>{{ mode.name }}</h2>
       <dl>
@@ -24,7 +24,7 @@
         <dt>Goal</dt><dd>{{ mode.goal }}</dd>
         <dt>Opponent</dt><dd>{{ mode.opponent }}</dd>
       </dl>
-      <button class="primary" name="level" value="{{ level }}">Play {{ mode.name }}</button>
+      <button class="primary" {% if in_browser %}name="new" value="1"{% else %}name="level" value="{{ level }}"{% endif %}>Play {{ mode.name }}</button>
     </form>
     {% endfor %}
   </div>

@@ -1,8 +1,10 @@
 # Abalone
 
 A browser version of the board game Abalone, played against a computer opponent.
-The rules and the AI are written in Python and served by Django; the page is plain
-JavaScript and SVG. It started as coursework for an AI 1 course.
+The rules and the AI are written in Python; the page is plain JavaScript and SVG. It runs
+either with Django or, as in the online version, entirely inside the browser. It started as coursework for an AI 1 course.
+
+**Play it here: https://mostafa-rashwan.github.io/AbaloneGame/**
 
 ![Expert game with two white marbles selected and an arrow for the push they can make](docs/game.jpg)
 
@@ -79,29 +81,49 @@ One run of 10 Expert games ended 9 to 1, with 48 marbles captured and 2 lost. Bo
 fifth of the normal thinking time. Results vary between runs because the search is limited by time.
 In Easy and King mode most of these matches reach the 160-turn limit without a winner.
 
+## The online version
+
+GitHub Pages cannot run Django, so the online version loads the same Python files into the
+browser with [Pyodide](https://pyodide.org), Python compiled to WebAssembly. They run in a web
+worker, which keeps the page responsive while the AI thinks. The first visit downloads about
+6 MB. Expert usually reaches depth 3 there instead of 4, because Python runs slower in a browser.
+
+To update it after a change:
+
+```powershell
+python tools/build_site.py --publish
+git push origin gh-pages
+```
+
 ## Structure
 
 ```
 game/game_engine.py   board, legal moves, pushes, end of game
 game/ai.py            search and evaluation
 game/modes.py         the three modes
-game/views.py         pages and the JSON calls for moves
+game/play.py          one game from start to finish, shared by both versions
+game/views.py         Django pages and the JSON calls for moves
 game/tests.py         tests for the rules, the AI and the views
 home/                 home page
 static/board.js       board geometry and drawing, used by both pages
 static/game.js        selecting marbles, sending moves, showing the state
+static/server.js      connects the page to Django
+static/in_browser.js  connects the page to Python in the browser
+static/engine_worker.js  runs that Python
 static/sound.js       sounds
 tools/ai_match.py     match against the first version of the AI
+tools/build_site.py   builds the online version
 ```
 
-The server decides which moves are legal and sends the list with every position. The page only
-looks moves up in it. The game is kept in the Django session, so it survives a reload.
+The Python code decides which moves are legal and sends the list with every position. The page
+only looks moves up in it. A game survives a reload: Django keeps it in the session, the online
+version in the browser's local storage.
 
 ## Limits
 
 - One player against the computer; there is no two-player mode and no undo.
 - The King mode AI defends well but rarely attacks, so careful play from both sides can go on for a long time. There is no draw rule for repeated positions.
-- The settings are for running on your own machine: debug mode is on and the secret key is in the repository. Change both before putting it on a server.
+- The Django settings are for running on your own machine: debug mode is on and the secret key is in the repository. Change both before putting it on a server.
 
 ## Author
 

@@ -1,9 +1,10 @@
-// The game page: draws the state sent by the server and sends moves back.
-// The server decides what is legal; this file only looks moves up in
-// state.legalMoves.
+// The game page: draws the state and sends moves to the backend, which is
+// server.js or in_browser.js. The Python code decides what is legal; this file
+// only looks moves up in state.legalMoves.
 
 const ARROWS = { "1,0": "→", "-1,0": "←", "0,1": "↗", "0,-1": "↙", "1,-1": "↘", "-1,1": "↖" };
 const DIRECTIONS = Object.keys(ARROWS).map(parseCell);
+const marblesToWin = document.body.dataset.level === "medium" ? null : 6;
 const ANIMATION_MS = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 200;
 
 const boardElement = document.getElementById("board");
@@ -12,9 +13,9 @@ const messageElement = document.getElementById("message");
 const retryButton = document.getElementById("retry");
 const historyElement = document.getElementById("history");
 
-let state = JSON.parse(document.getElementById("state").textContent);
+let state = backend.load();
 let selection = [];        // selected cell keys
-let busy = false;          // waiting for the server
+let busy = false;          // waiting for the backend
 let focused = "0,-2";      // the cell reached by Tab
 const cells = {};          // cell key -> its <g> element
 
@@ -104,7 +105,7 @@ function render() {
     cell.setAttribute("aria-label", describeCell(key, piece, selected, move));
   }
 
-  const goal = MARBLES_TO_WIN ? ` of ${MARBLES_TO_WIN}` : "";
+  const goal = marblesToWin ? ` of ${marblesToWin}` : "";
   document.getElementById("captured-player").textContent = state.captured.player + goal;
   document.getElementById("captured-ai").textContent = state.captured.ai + goal;
   document.querySelector("#new-game button").classList.toggle("primary", state.gameOver);
@@ -198,40 +199,24 @@ async function animateLastMove(oldBoard) {
     if (cells[ahead]) moved.push(ahead);
   }
   const { x, y } = cellCentre(direction.join());
-  await Promise.all(moved.map((key) =>
+  for (const key of moved) {
     cells[key].querySelector(".marble").animate(
       [{ transform: `translate(${-x}px, ${-y}px)` }, { transform: "none" }],
       { duration: ANIMATION_MS, easing: "ease-out" }
-    ).finished
-  ));
-}
-
-// ── Talking to the server ─────────────────────────────────────
-
-async function post(url, body) {
-  const response = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-CSRFToken": document.querySelector("[name=csrfmiddlewaretoken]").value,
-    },
-    body: JSON.stringify(body),
-  });
-  if (response.status === 409) {
-    // Another tab played on, or the session ended: show what the server has.
-    location.reload();
-    return new Promise(() => {});
+    );
   }
-  if (!response.ok) throw new Error(`${url} answered ${response.status}`);
-  return response.json();
+  // A timer, because animations stand still while the tab is in the background.
+  await new Promise((resolve) => setTimeout(resolve, ANIMATION_MS));
 }
 
-async function play(url, body = {}) {
+// ── Playing a turn ────────────────────────────────────────────
+
+async function play(action, move = null) {
   busy = true;
   retryButton.hidden = true;
   render();
   try {
-    const next = await post(url, body);
+    const next = await backend.send(action, move);
     const oldBoard = state.board;
     state = next;
     selection = [];
@@ -243,15 +228,15 @@ async function play(url, body = {}) {
     busy = false;
     render();
     turnElement.textContent = "Connection problem";
-    messageElement.textContent = "The server did not answer. Check that it is running, then try again.";
+    messageElement.textContent = backend.errorMessage;
     retryButton.hidden = false;
-    retryButton.onclick = () => play(url, body);
+    retryButton.onclick = () => play(action, move);
     return;
   }
   busy = false;
   render();
   if (state.gameOver) SOUNDS[state.winner === "player" ? "win" : "lose"]();
-  else if (state.turn === "ai") await play(AI_URL);
+  else if (state.turn === "ai") await play("ai");
 }
 
 // ── Input ─────────────────────────────────────────────────────
@@ -262,7 +247,7 @@ function chooseCell(key) {
 
   const move = movesForSelection().find((candidate) => candidate.target === key);
   if (move) {
-    play(MOVE_URL, { group: move.group, direction: move.direction });
+    play("move", { group: move.group, direction: move.direction });
     return;
   }
   if (PIECE_SIDE[state.board[key]] !== "player") {
@@ -320,4 +305,4 @@ document.getElementById("new-game").addEventListener("submit", (event) => {
 
 buildBoard();
 render();
-if (state.turn === "ai" && !state.gameOver) play(AI_URL);
+if (state.turn === "ai" && !state.gameOver) play("ai");

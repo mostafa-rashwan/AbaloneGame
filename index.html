@@ -1,0 +1,60 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Abalone</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/AbaloneGame/static/style.css">
+</head>
+<body>
+<main class="home">
+  <h1>Abalone</h1>
+  <p>Push the black marbles off a 61-cell board before the computer pushes off yours. You play White and move first.</p>
+
+  <div class="modes">
+    
+    <form class="mode" action="easy.html">
+      
+      <svg class="board" id="board-easy" role="img" aria-label="Starting position: 14 marbles each"></svg>
+      <h2>Easy</h2>
+      <dl>
+        <dt>Pieces</dt><dd>14 marbles each</dd>
+        <dt>Goal</dt><dd>Push 6 black marbles off the board.</dd>
+        <dt>Opponent</dt><dd>Looks 2 turns ahead and overlooks most of its options.</dd>
+      </dl>
+      <button class="primary" name="new" value="1">Play Easy</button>
+    </form>
+    
+    <form class="mode" action="medium.html">
+      
+      <svg class="board" id="board-medium" role="img" aria-label="Starting position: 6 marbles and a king each"></svg>
+      <h2>King</h2>
+      <dl>
+        <dt>Pieces</dt><dd>6 marbles and a king each</dd>
+        <dt>Goal</dt><dd>Push the black king off the board. Other captures do not count.</dd>
+        <dt>Opponent</dt><dd>Looks 3 turns ahead and protects its king.</dd>
+      </dl>
+      <button class="primary" name="new" value="1">Play King</button>
+    </form>
+    
+    <form class="mode" action="hard.html">
+      
+      <svg class="board" id="board-hard" role="img" aria-label="Starting position: 13 marbles and a king each"></svg>
+      <h2>Expert</h2>
+      <dl>
+        <dt>Pieces</dt><dd>13 marbles and a king each</dd>
+        <dt>Goal</dt><dd>Push off 6 black marbles, or the black king.</dd>
+        <dt>Opponent</dt><dd>Looks up to 4 turns ahead, for at most a second and a half.</dd>
+      </dl>
+      <button class="primary" name="new" value="1">Play Expert</button>
+    </form>
+    
+  </div>
+</main>
+<script id="boards" type="application/json">{"easy": {"-4,0": ".", "-4,1": ".", "-4,2": ".", "-4,3": "B", "-4,4": "B", "-3,-1": ".", "-3,0": ".", "-3,1": ".", "-3,2": ".", "-3,3": "B", "-3,4": "B", "-2,-2": ".", "-2,-1": ".", "-2,0": ".", "-2,1": ".", "-2,2": "B", "-2,3": "B", "-2,4": "B", "-1,-3": "W", "-1,-2": ".", "-1,-1": ".", "-1,0": ".", "-1,1": ".", "-1,2": "B", "-1,3": "B", "-1,4": "B", "0,-4": "W", "0,-3": "W", "0,-2": "W", "0,-1": ".", "0,0": ".", "0,1": ".", "0,2": "B", "0,3": "B", "0,4": "B", "1,-4": "W", "1,-3": "W", "1,-2": "W", "1,-1": ".", "1,0": ".", "1,1": ".", "1,2": ".", "1,3": "B", "2,-4": "W", "2,-3": "W", "2,-2": "W", "2,-1": ".", "2,0": ".", "2,1": ".", "2,2": ".", "3,-4": "W", "3,-3": "W", "3,-2": ".", "3,-1": ".", "3,0": ".", "3,1": ".", "4,-4": "W", "4,-3": "W", "4,-2": ".", "4,-1": ".", "4,0": "."}, "medium": {"-4,0": ".", "-4,1": ".", "-4,2": ".", "-4,3": ".", "-4,4": ".", "-3,-1": ".", "-3,0": ".", "-3,1": ".", "-3,2": ".", "-3,3": ".", "-3,4": ".", "-2,-2": ".", "-2,-1": ".", "-2,0": ".", "-2,1": ".", "-2,2": ".", "-2,3": ".", "-2,4": "B", "-1,-3": "W", "-1,-2": ".", "-1,-1": ".", "-1,0": ".", "-1,1": ".", "-1,2": ".", "-1,3": "B", "-1,4": "B", "0,-4": "W", "0,-3": "W", "0,-2": "WK", "0,-1": ".", "0,0": ".", "0,1": ".", "0,2": "BK", "0,3": "B", "0,4": "B", "1,-4": "W", "1,-3": "W", "1,-2": ".", "1,-1": ".", "1,0": ".", "1,1": ".", "1,2": ".", "1,3": "B", "2,-4": "W", "2,-3": ".", "2,-2": ".", "2,-1": ".", "2,0": ".", "2,1": ".", "2,2": ".", "3,-4": ".", "3,-3": ".", "3,-2": ".", "3,-1": ".", "3,0": ".", "3,1": ".", "4,-4": ".", "4,-3": ".", "4,-2": ".", "4,-1": ".", "4,0": "."}, "hard": {"-4,0": ".", "-4,1": ".", "-4,2": ".", "-4,3": "B", "-4,4": "B", "-3,-1": ".", "-3,0": ".", "-3,1": ".", "-3,2": ".", "-3,3": "B", "-3,4": "B", "-2,-2": ".", "-2,-1": ".", "-2,0": ".", "-2,1": ".", "-2,2": "B", "-2,3": "B", "-2,4": "B", "-1,-3": "W", "-1,-2": ".", "-1,-1": ".", "-1,0": ".", "-1,1": ".", "-1,2": "B", "-1,3": "B", "-1,4": "B", "0,-4": "W", "0,-3": "W", "0,-2": "WK", "0,-1": ".", "0,0": ".", "0,1": ".", "0,2": "BK", "0,3": "B", "0,4": "B", "1,-4": "W", "1,-3": "W", "1,-2": "W", "1,-1": ".", "1,0": ".", "1,1": ".", "1,2": ".", "1,3": "B", "2,-4": "W", "2,-3": "W", "2,-2": "W", "2,-1": ".", "2,0": ".", "2,1": ".", "2,2": ".", "3,-4": "W", "3,-3": "W", "3,-2": ".", "3,-1": ".", "3,0": ".", "3,1": ".", "4,-4": "W", "4,-3": "W", "4,-2": ".", "4,-1": ".", "4,0": "."}}</script>
+<script src="/AbaloneGame/static/board.js"></script>
+<script src="/AbaloneGame/static/home.js"></script>
+</body>
+</html>
